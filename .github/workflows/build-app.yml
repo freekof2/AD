@@ -396,7 +396,7 @@ jobs:
                            "mac_address_config", "device_name_switch",
                            "FpBuildPages", "FpFill", "FpCollect", "FpUiShowModal",
                            "proxyPass", "FpSaveUiExtra", "FpSaveCookiesJson",
-                           "clampMedia", "syncUaPresetFromUA", "parseCookieRaw", "btnFpRandom",
+                            "clampMedia", "FpExtractUserAgentVersion", "parseCookieRaw", "btnFpRandom",
                            "kAsarFontsU", "kAsarMobileFonts", "kAsarFontsUCount",
                            "FpOsToAsarPlatform", "FpBuildDisabledFontsJson", "FpBuildFakefontsJson",
                            "Caurier Regular")) {
@@ -612,7 +612,7 @@ jobs:
             if ($testProject -notmatch [regex]::Escape($s)) { throw "sing-box test project missing '$s'" }
           }
           # 2d. 注释溯源：关键函数名必须出现在 fp_ui.cpp（防实现漂移）
-          foreach ($s in @("clampMedia", "syncUaPresetFromUA", "parseCookieRaw", "btnFpRandom")) {
+          foreach ($s in @("clampMedia", "FpExtractUserAgentVersion", "parseCookieRaw", "btnFpRandom")) {
             if ($fpc -notmatch $s) { throw "alignment comment '$s' missing in fp_ui.cpp" }
             Write-Host "align comment ok: $s"
           }
