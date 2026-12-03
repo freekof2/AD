@@ -206,6 +206,10 @@ jobs:
                             "FpBrowserFamilyFromDirectory")) {
             if ($fpUiHelpers -notmatch [regex]::Escape($s)) { throw "profile UI backfill '$s' missing in fp_ui.cpp" }
           }
+          foreach ($s in @('JEsc(f.uaPreset)', 'JEsc(f.ua)', 'o += ",\"ua\":\"" + JEsc(f.ua) + "\"";',
+                            "id == F_UA && code == EN_CHANGE", "w->fillingControls")) {
+            if ($fpUiHelpers -notmatch [regex]::Escape($s)) { throw "full UA persistence/sync '$s' missing in fp_ui.cpp" }
+          }
           $mainCpp = Get-Content launcher\cpp\main.cpp -Raw
           if ($mainCpp -notmatch 'FpResolveProfileBrowserDirectory\(\s*profileUiBrowserDir') {
             throw "browser launch must resolve the profile sidecar browser directory"

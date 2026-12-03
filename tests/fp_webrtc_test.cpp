@@ -197,6 +197,12 @@ int main() {
     CHECK(FpExtractUserAgentVersion("Mozilla/5.0 CriOS/128.0.6613.98 Mobile") == "128");
     CHECK(FpExtractUserAgentVersion("Mozilla/5.0 Firefox/128.0") == "128");
     CHECK(FpExtractUserAgentVersion("Mozilla/5.0 Chrome/x.y").empty());
+    const std::string profileUa =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/157.0.8103.15 Safari/537.36";
+    const std::string profileUaRaw = FpBrowserConfigJsonQuote(profileUa);
+    const std::string persistedUa = FpJsonSet("{}", "ua", profileUaRaw);
+    CHECK(FpJsonGet(persistedUa, "ua") == profileUaRaw);
+    CHECK(FpExtractUserAgentVersion(profileUa) == "157");
 
     CHECK(FpNormalizeBrowserDirectory(L"  C:\\profiles\\SunBrowser.exe  ") ==
         L"C:\\profiles");

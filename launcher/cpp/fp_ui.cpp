@@ -578,6 +578,9 @@ std::string FpFormToFpConfig(const FpFormData& f) {
     std::string o = "{\"webrtc\":\"" + sp + "\",\"DisableWebRTC\":" +
         std::string(rtc.disableWebRtc ? "true" : "false") + ",\"WebRTCAddress\":\"" +
         JEsc(rtc.address) + "\",\"automatic_timezone\":\"" + tz + "\"";
+    // Keep the complete UA in static as a compatibility copy as well as in
+    // ui_fingerprint.json; the launch path uses sidecar first, then static.ua.
+    o += ",\"ua\":\"" + JEsc(f.ua) + "\"";
     if (f.webrtc == L"forward")
         o += ",\"WebRTCStun\":\"" + std::string(FpWebRtcStunServer()) +
              "\",\"WebRTCTurn\":\"" + std::string(FpWebRtcStunServer()) + "\"";
@@ -939,6 +942,7 @@ struct FpWnd {
     Config cfg;
     std::wstring profile;
     bool saved = false;
+    bool fillingControls = false;
     int scrollY = 0; // 当前滚动偏移（0..kFpContentH-可见高）
     int cookieLenLogged = 0; // Cookie 框长度日志（只记空<->有内容转换，避免逐键刷屏）
     int cookieLenOpened = 0; // 打开时的 Cookie 长度：区分“主动清空”和“本来就是空”
@@ -1368,6 +1372,7 @@ static void FpApplySingBoxProxy(FpWnd* w) {
     if (w->hStatus) ::SetWindowTextW(w->hStatus, message.c_str());
 }
 static void FpFill(FpWnd* w) {
+    w->fillingControls = true;
     FpFormData& f = w->form;
     auto C = [&](int id) { return w->ctl[id - F_BASE]; };
     // combo 存 "值 - 说明"，按前缀匹配
@@ -1526,6 +1531,7 @@ static void FpFill(FpWnd* w) {
     selByVal(F_CHBITNESS, f.chBitness.empty() ? L"0" : f.chBitness);
     selByVal(F_CHWOW64, f.chWow64.empty() ? L"0" : f.chWow64);
     FpUpdateOsGates(w, f.os);
+    w->fillingControls = false;
 }
 static std::wstring FpCleanDirectoryField(std::wstring path) {
     for (const wchar_t* tag : { L"（默认全局，可改）", L"（跟随全局）" }) {
@@ -2501,6 +2507,17 @@ static LRESULT CALLBACK FpWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             else if (n > 0 && w->cookieLenLogged == 0)
                 LOG(L"Cookie框写入内容 len=" + std::to_wstring(n) + L" " + w->profile);
             w->cookieLenLogged = n;
+            return 0;
+        }
+        // Full UA is canonical. Keep the UA-version control synchronized while
+        // the user edits it; ignore SetWindowText notifications during backfill.
+        if (id == F_UA && code == EN_CHANGE && !w->fillingControls) {
+            const std::string version = FpExtractUserAgentVersion(N(FpGet(C(F_UA))));
+            if (!version.empty()) {
+                const std::wstring major = W(version);
+                FpSet(C(F_UAPRESET), major);
+                w->form.uaPreset = major;
+            }
             return 0;
         }
         if (id == F_CANCEL) { ::DestroyWindow(h); return 0; }
