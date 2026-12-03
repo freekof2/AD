@@ -210,7 +210,7 @@ inline std::wstring FpBrowserPackageDirectoryLeaf(const std::wstring& browserDir
 inline std::string FpBrowserFamilyFromDirectory(const std::wstring& browserDirectory) {
     const std::wstring leaf = FpBrowserPackageDirectoryLeaf(browserDirectory);
     if (leaf.compare(0, 7, L"flower_") == 0) return "flower";
-    if (leaf.compare(0, 6, L"chrome_") == 0) return "sun";
+    if (leaf.compare(0, 7, L"chrome_") == 0) return "sun";
     return "";
 }
 
@@ -218,7 +218,7 @@ inline std::string FpBrowserKernelLabelFromDirectory(const std::wstring& browser
     const std::wstring leaf = FpBrowserPackageDirectoryLeaf(browserDirectory);
     if (leaf.compare(0, 7, L"flower_") == 0) return "firefox128";
     if (leaf == L"chrome_121") return "chrome121";
-    if (leaf.compare(0, 6, L"chrome_") == 0) return "chrome143";
+    if (leaf.compare(0, 7, L"chrome_") == 0) return "chrome143";
     return "";
 }
 
