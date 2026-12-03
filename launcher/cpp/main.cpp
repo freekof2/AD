@@ -365,10 +365,19 @@ static bool StartOneLocked(const std::wstring& name) {
         SbStopInstance(staleProxy->second);
         g.singBoxInstances.erase(staleProxy);
     }
-    // 生效目录：该指纹独立覆盖优先（sunlauncher.json profiles 段，指纹窗口 A2 行设置），
-    // 否则全局。dataDir 实际是“父目录”，profile 子目录拼在后面。
-    std::wstring effBrowserDir = EffBrowserDir(g.cfg, name);
+    // dataDir 实际是“父目录”，profile 子目录拼在后面。浏览器目录优先使用
+    // profile 侧车保存的实际目录，其次 launcher per-profile 覆盖，最后才用全局值。
     std::wstring effParent = EffDataDir(g.cfg, name);
+    std::wstring dataDir = effParent + L"\\" + name;
+    std::string uiExtra;
+    FpLoadUiExtra(dataDir, uiExtra);
+    const std::wstring profileUiBrowserDir = FpJsonUnquote(
+        FpJsonGet(uiExtra, "profBrowserDir"));
+    auto profileConfig = g.cfg.profiles.find(name);
+    const std::wstring profileConfigBrowserDir = profileConfig != g.cfg.profiles.end()
+        ? profileConfig->second.sunBrowserDir : L"";
+    std::wstring effBrowserDir = FpResolveProfileBrowserDirectory(
+        profileUiBrowserDir, profileConfigBrowserDir, g.cfg.sunBrowserDir);
     std::wstring exe = effBrowserDir + L"\\SunBrowser.exe";
     if (::GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) {
         std::wstring m = L"找不到 SunBrowser.exe：" + exe + L"（该指纹独立浏览器目录或全局目录不对，指纹窗口 A2 行可改）";
@@ -401,7 +410,6 @@ static bool StartOneLocked(const std::wstring& name) {
         if (effParent != g.cfg.dataDir || effBrowserDir != g.cfg.sunBrowserDir)
             LOG(L"diag 独立目录生效 " + name + L" dataParent=" + effParent + L" browserDir=" + effBrowserDir);
     }
-    std::wstring dataDir = effParent + L"\\" + name;
     ::CreateDirectoryW(effParent.c_str(), NULL);
     ::CreateDirectoryW(dataDir.c_str(), NULL);
     ::CreateDirectoryW((dataDir + L"\\Default").c_str(), NULL);
@@ -433,8 +441,6 @@ static bool StartOneLocked(const std::wstring& name) {
     // 不再有"1000 个端口全占"的失败路径，也没有 ports.json 端口表。
     int port = 0;
     LOG(L"diag port=官方随机(--remote-debugging-port=0)，实际值启动后读 DevToolsActivePort");
-    std::string uiExtra;
-    FpLoadUiExtra(dataDir, uiExtra);
     std::string geoStaticJson, geoDynamicJson;
     FpLoadStaticJson(dataDir, geoStaticJson);
     FpLoadDynamicJson(dataDir, geoDynamicJson);

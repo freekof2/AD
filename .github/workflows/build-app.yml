@@ -166,6 +166,9 @@ jobs:
           }
           $fpConfigHelpers = Get-Content launcher\cpp\fp_browser_config.h -Raw
           foreach ($s in @("FpBuildUserAgentArg", "FpBuildGeopositionValue",
+                           "FpExtractUserAgentVersion", "FpResolveProfileBrowserDirectory",
+                           "FpBrowserPackageDirectoryLeaf", "FpBrowserFamilyFromDirectory",
+                           "FpBrowserKernelLabelFromDirectory",
                            "FpResolveGeoposition", "FpResolveGeolocationSetting",
                            "FpShouldUseDeviceOrientationRanges")) {
             if ($fpConfigHelpers -notmatch [regex]::Escape($s)) { throw "profile helper '$s' missing in fp_browser_config.h" }
@@ -198,6 +201,15 @@ jobs:
           if ($cdp -match 'https?://(?!127\.0\.0\.1|localhost)') { throw "CDP transport must remain loopback-only" }
           Write-Host "profile geolocation CDP loopback contract ok"
           $fpUiHelpers = Get-Content launcher\cpp\fp_ui.cpp -Raw
+          foreach ($s in @('FpJsonGet(sj, "ua")', "uiUaPresetRaw", "loadedStaticUa",
+                            "FpExtractUserAgentVersion", "FpResolveProfileBrowserDirectory",
+                            "FpBrowserFamilyFromDirectory")) {
+            if ($fpUiHelpers -notmatch [regex]::Escape($s)) { throw "profile UI backfill '$s' missing in fp_ui.cpp" }
+          }
+          $mainCpp = Get-Content launcher\cpp\main.cpp -Raw
+          if ($mainCpp -notmatch 'FpResolveProfileBrowserDirectory\(\s*profileUiBrowserDir') {
+            throw "browser launch must resolve the profile sidecar browser directory"
+          }
           foreach ($s in @("FpSelectMediaDevicesPreset", "FpBuildEmptyMediaDevicesJson")) {
             if ($fpUiHelpers -notmatch [regex]::Escape($s)) { throw "offline media preset helper '$s' missing in fp_ui.cpp" }
           }
@@ -543,6 +555,9 @@ jobs:
             Write-Host "system-ext test ok: $s"
           }
           foreach ($s in @("FpBuildGeopositionValue(", "FpNormalizeGeoposition(",
+                            "FpExtractUserAgentVersion(", "FpResolveProfileBrowserDirectory(",
+                            "FpBrowserPackageDirectoryLeaf(",
+                            "FpBrowserFamilyFromDirectory(", "FpBrowserKernelLabelFromDirectory(",
                             "FpResolveGeoposition(", "FpCdpOriginFromUrl(",
                             "FpCdpWebSocketPath(", "FpCdpBuildPermissionCommand(",
                             "FpCdpBuildGeolocationCommand(", "FpCdpPermissionSettingForMode(",

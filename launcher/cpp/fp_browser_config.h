@@ -147,6 +147,81 @@ inline std::wstring FpBuildUserAgentArg(const std::wstring& userAgent) {
     return FpQuoteWindowsCommandLineArg(L"--user-agent=" + userAgent.substr(first, last - first));
 }
 
+inline std::string FpExtractUserAgentVersion(const std::string& userAgent) {
+    static const char* const markers[] = { "Chrome/", "CriOS/", "Firefox/", "Edg/" };
+    for (size_t pos = 0; pos < userAgent.size(); ++pos) {
+        for (const char* marker : markers) {
+            const size_t markerLength = std::char_traits<char>::length(marker);
+            if (userAgent.compare(pos, markerLength, marker) != 0) continue;
+            const size_t firstDigit = pos + markerLength;
+            size_t end = firstDigit;
+            while (end < userAgent.size() && userAgent[end] >= '0' && userAgent[end] <= '9')
+                ++end;
+            const size_t digits = end - firstDigit;
+            if (digits >= 2 && digits <= 4)
+                return userAgent.substr(firstDigit, digits);
+        }
+    }
+    return "";
+}
+
+inline std::wstring FpNormalizeBrowserDirectory(std::wstring path) {
+    size_t first = path.find_first_not_of(L" \t\r\n");
+    if (first == std::wstring::npos) return L"";
+    path = path.substr(first, path.find_last_not_of(L" \t\r\n") - first + 1);
+    while (path.size() > 3 && (path.back() == L'\\' || path.back() == L'/'))
+        path.pop_back();
+
+    const size_t slash = path.find_last_of(L"\\/");
+    std::wstring leaf = slash == std::wstring::npos ? path : path.substr(slash + 1);
+    for (wchar_t& c : leaf) c = static_cast<wchar_t>(std::towlower(c));
+    if (leaf == L"sunbrowser.exe") {
+        if (slash == std::wstring::npos) return L"";
+        if (slash == 2 && path.size() >= 3 && path[1] == L':') return path.substr(0, 3);
+        path = path.substr(0, slash);
+    }
+    while (path.size() > 3 && (path.back() == L'\\' || path.back() == L'/'))
+        path.pop_back();
+    return path;
+}
+
+inline std::wstring FpResolveProfileBrowserDirectory(const std::wstring& profileDirectory,
+    const std::wstring& profileOverrideDirectory, const std::wstring& globalDirectory) {
+    const std::wstring profile = FpNormalizeBrowserDirectory(profileDirectory);
+    if (!profile.empty()) return profile;
+    const std::wstring configured = FpNormalizeBrowserDirectory(profileOverrideDirectory);
+    if (!configured.empty()) return configured;
+    return FpNormalizeBrowserDirectory(globalDirectory);
+}
+
+inline std::wstring FpBrowserPackageDirectoryLeaf(const std::wstring& browserDirectory) {
+    const std::wstring path = FpNormalizeBrowserDirectory(browserDirectory);
+    const size_t slash = path.find_last_of(L"\\/");
+    std::wstring leaf = slash == std::wstring::npos ? path : path.substr(slash + 1);
+    if (!leaf.empty() && leaf[0] >= L'0' && leaf[0] <= L'9' && slash != std::wstring::npos) {
+        const std::wstring parent = path.substr(0, slash);
+        const size_t parentSlash = parent.find_last_of(L"\\/");
+        leaf = parentSlash == std::wstring::npos ? parent : parent.substr(parentSlash + 1);
+    }
+    for (wchar_t& c : leaf) c = static_cast<wchar_t>(std::towlower(c));
+    return leaf;
+}
+
+inline std::string FpBrowserFamilyFromDirectory(const std::wstring& browserDirectory) {
+    const std::wstring leaf = FpBrowserPackageDirectoryLeaf(browserDirectory);
+    if (leaf.compare(0, 7, L"flower_") == 0) return "flower";
+    if (leaf.compare(0, 6, L"chrome_") == 0) return "sun";
+    return "";
+}
+
+inline std::string FpBrowserKernelLabelFromDirectory(const std::wstring& browserDirectory) {
+    const std::wstring leaf = FpBrowserPackageDirectoryLeaf(browserDirectory);
+    if (leaf.compare(0, 7, L"flower_") == 0) return "firefox128";
+    if (leaf == L"chrome_121") return "chrome121";
+    if (leaf.compare(0, 6, L"chrome_") == 0) return "chrome143";
+    return "";
+}
+
 inline std::string FpBrowserPlatformTag(const std::string& platform) {
     if (platform == "iPhone") return "iPhone";
     if (platform == "Linux armv7I" || platform == "Linux armv8I" || platform == "Linux armv81")

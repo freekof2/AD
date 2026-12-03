@@ -1370,7 +1370,6 @@ static void FpApplySingBoxProxy(FpWnd* w) {
 static void FpFill(FpWnd* w) {
     FpFormData& f = w->form;
     auto C = [&](int id) { return w->ctl[id - F_BASE]; };
-    FpComboSel(C(F_BROWSER), (f.browser + L" - ").c_str());
     // combo 存 "值 - 说明"，按前缀匹配
     auto selByVal = [&](int id, const std::wstring& v) {
         HWND c = C(id);
@@ -1382,39 +1381,37 @@ static void FpFill(FpWnd* w) {
         }
         if (n > 0) ::SendMessageW(c, CB_SETCURSEL, 0, 0);
     };
-    selByVal(F_BROWSER, f.browser.empty() ? L"sun" : f.browser);
     // 内核无独立下拉：由浏览器目录尾段推导（chrome_152→chrome143、chrome_121→chrome121、
     // flower_100→firefox128），f.kernelVer 保留载入值用于存档兼容，显示层不再设置。
     // A2 数据目录显示完整指纹目录（父目录 + 环境名），与 Config.json data_dir 同形；
     // 从未保存过则显示全局值作参考（带“（默认全局，可改）”后缀）。
     {
         std::wstring effD = EffDataDir(w->cfg, w->profile);
-        std::wstring effB = EffBrowserDir(w->cfg, w->profile);
         auto it = w->cfg.profiles.find(w->profile);
         bool hasD = (it != w->cfg.profiles.end() && !it->second.dataDir.empty());
-        bool hasB = (it != w->cfg.profiles.end() && !it->second.sunBrowserDir.empty());
+        const std::wstring configuredProfileBrowser =
+            it != w->cfg.profiles.end() ? it->second.sunBrowserDir : L"";
+        const std::wstring sidecarProfileBrowser = FpCleanDirectoryField(f.profBrowserDir);
+        const bool hasB = !sidecarProfileBrowser.empty() || !configuredProfileBrowser.empty();
+        const std::wstring effB = FpResolveProfileBrowserDirectory(
+            sidecarProfileBrowser, configuredProfileBrowser, w->cfg.sunBrowserDir);
         FpSet(C(F_PDATADIR), effD + L"\\" + w->profile + (hasD ? L"" : L"（默认全局，可改）"));
         FpSet(C(F_PBROWSERDIR), effB + (hasB ? L"" : L"（默认全局，可改）"));
-        // 表单存有效值（Collect 时去后缀回写覆盖）
+        // Sidecar 中的 profile 路径优先；未保存时回退到 launcher profile 覆盖/全局值。
         f.profDataDir = effD;
         f.profBrowserDir = effB;
+
+        const std::string family = FpBrowserFamilyFromDirectory(effB);
+        const std::string kernel = FpBrowserKernelLabelFromDirectory(effB);
+        if (!family.empty()) f.browser = W(family);
+        if (!kernel.empty()) f.kernelVer = W(kernel);
     }
+    selByVal(F_BROWSER, f.browser.empty() ? L"sun" : f.browser);
     selByVal(F_OS, f.os.empty() ? L"win" : f.os);
-    // UA 版本号回填：空则从 UA 文本反解析 Chrome/CriOS/Firefox 后 2-3 位数字（与 web-ui syncUaPresetFromUA 一致）
+    // UA 版本号回填：ui/static 未保存时，从实际回填的 UA 字符串推导大版本。
     if (f.uaPreset.empty() && !f.ua.empty()) {
-        const wchar_t* p = f.ua.c_str();
-        for (const wchar_t* q = p; *q; q++) {
-            const wchar_t* tag = NULL;
-            if (wcsncmp(q, L"Chrome/", 7) == 0) tag = q + 7;
-            else if (wcsncmp(q, L"CriOS/", 6) == 0) tag = q + 6;
-            else if (wcsncmp(q, L"Firefox/", 8) == 0) tag = q + 8;
-            if (tag) {
-                wchar_t dig[8]{};
-                int n = 0;
-                while (n < 3 && tag[n] >= L'0' && tag[n] <= L'9') { dig[n] = tag[n]; n++; }
-                if (n >= 2) { f.uaPreset.assign(dig, n); break; }
-            }
-        }
+        const std::string version = FpExtractUserAgentVersion(N(f.ua));
+        if (!version.empty()) f.uaPreset = W(version);
     }
     FpSet(C(F_UAPRESET), f.uaPreset);
     FpSet(C(F_UA), f.ua);
@@ -1595,20 +1592,12 @@ static void FpCollect(FpWnd* w) {
     {
         // 先收目录（推导需要它；数据目录框存完整指纹目录，此处还原成父目录）
         f.profDataDir = FpDataParentFromProfileOrParent(FpGet(C(F_PDATADIR)), w->profile);
-        f.profBrowserDir = FpCleanDirectoryField(FpGet(C(F_PBROWSERDIR)));
-        if (!f.profBrowserDir.empty()) {
-            std::wstring leaf = FpDirectoryLeaf(f.profBrowserDir);
-            for (auto& c : leaf) c = towlower(c);
-            if (leaf == L"sunbrowser.exe") f.profBrowserDir = FpDirectoryParent(f.profBrowserDir);
-        }
-        std::wstring low = f.profBrowserDir;
-        for (auto& c : low) c = towlower(c);
-        auto tail = [&](const wchar_t* t) {
-            return low.size() >= wcslen(t) &&
-                low.compare(low.size() - wcslen(t), wcslen(t), t) == 0; };
-        if (tail(L"flower_100")) { f.kernelVer = L"firefox128"; f.browser = L"flower"; }
-        else if (tail(L"chrome_121")) { f.kernelVer = L"chrome121"; if (f.browser != L"flower") f.browser = L"sun"; }
-        else { f.kernelVer = L"chrome143"; if (f.browser != L"flower") f.browser = L"sun"; }
+        f.profBrowserDir = FpNormalizeBrowserDirectory(FpCleanDirectoryField(FpGet(C(F_PBROWSERDIR))));
+        const std::string family = FpBrowserFamilyFromDirectory(f.profBrowserDir);
+        const std::string kernel = FpBrowserKernelLabelFromDirectory(f.profBrowserDir);
+        if (!family.empty()) f.browser = W(family);
+        else if (f.browser != L"flower") f.browser = L"sun";
+        f.kernelVer = W(kernel.empty() ? "chrome143" : kernel);
     }
     f.browserDir = w->profile;
     f.os = FpFirstTok(FpComboGet(C(F_OS)));
@@ -2106,7 +2095,6 @@ static LRESULT CALLBACK FpWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             L" hasUi=" + std::to_wstring(hasUi ? 1 : 0) + L" " + w->profile);
         // A2 默认取全局生效值（必填，保存时以前缀判断落盘，见 FpFill/F_OK）
         if (w->form.profDataDir.empty()) w->form.profDataDir = effParent0;
-        if (w->form.profBrowserDir.empty()) w->form.profBrowserDir = EffBrowserDir(w->cfg, w->profile);
         // static 回填（与 web-ui applyImportResult 同字段）。
         // 优先级：ui 存档优先（用户最后一次保存的值），static 仅补 ui 缺失的键。
         // 以缓存为准的保护键（ProxyChain/DeviceName/MacAddress 等）在 ui 缺失时才用 static 值，
@@ -2131,6 +2119,28 @@ static LRESULT CALLBACK FpWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             }
             if (FpLoadStaticJson(dd, sj) && !sj.empty()) {
                 std::string v;
+                // UA editor backfill: ui sidecar is authoritative when populated;
+                // imported profiles may only have staticConfig.ua. In that case
+                // use its full string and derive the editable major-version field.
+                const std::string uiUaRaw = FpJsonGet(ui, "ua");
+                const bool uiHasUa = !uiUaRaw.empty() && uiUaRaw != "\"\"";
+                const std::string uiUaPresetRaw = FpJsonGet(ui, "uaPreset");
+                const bool uiHasUaPreset = !uiUaPresetRaw.empty() && uiUaPresetRaw != "\"\"";
+                bool loadedStaticUa = false;
+                if (!uiHasUa) {
+                    v = FpJsonGet(sj, "ua");
+                    if (!v.empty() && v != "\"\"" && v.front() == '"') {
+                        w->form.ua = WJ(v);
+                        loadedStaticUa = true;
+                    }
+                }
+                if (!uiHasUaPreset || loadedStaticUa) {
+                    const std::string uaVersion = FpExtractUserAgentVersion(N(w->form.ua));
+                    if (!uaVersion.empty()) w->form.uaPreset = W(uaVersion);
+                }
+                if (loadedStaticUa) {
+                    LOG(L"指纹 UA 回填 source=static.ua version=" + w->form.uaPreset + L" " + w->profile);
+                }
                 // 语言回填对齐（main.min.js setLangs：Langs=language.join(",")）：
                 // ui 有 language 即用 ui；ui 无才用 static.Langs。AcceptLang 是派生
                 // （getAccept 算法），不直接回填，只在保存时重算。

@@ -192,6 +192,29 @@ int main() {
     CHECK(FpBuildUserAgentArg(ua) == L"\"--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"");
     CHECK(FpBuildUserAgentArg(L"").empty());
     CHECK(FpBuildUserAgentArg(L"ua \"quoted\"") == L"\"--user-agent=ua \\\"quoted\\\"\"");
+    CHECK(FpExtractUserAgentVersion(
+        "Mozilla/5.0 Chrome/139.0.7258.155 Safari/537.36") == "139");
+    CHECK(FpExtractUserAgentVersion("Mozilla/5.0 CriOS/128.0.6613.98 Mobile") == "128");
+    CHECK(FpExtractUserAgentVersion("Mozilla/5.0 Firefox/128.0") == "128");
+    CHECK(FpExtractUserAgentVersion("Mozilla/5.0 Chrome/x.y").empty());
+
+    CHECK(FpNormalizeBrowserDirectory(L"  C:\\profiles\\SunBrowser.exe  ") ==
+        L"C:\\profiles");
+    CHECK(FpResolveProfileBrowserDirectory(L"D:\\profile\\chrome_121",
+        L"E:\\configured\\chrome_152", L"F:\\global\\chrome_152") ==
+        L"D:\\profile\\chrome_121");
+    CHECK(FpResolveProfileBrowserDirectory(L"", L"E:\\configured\\chrome_152",
+        L"F:\\global\\chrome_152") == L"E:\\configured\\chrome_152");
+    CHECK(FpResolveProfileBrowserDirectory(L"", L"", L"F:\\global\\chrome_152") ==
+        L"F:\\global\\chrome_152");
+    CHECK(FpBrowserFamilyFromDirectory(L"D:\\profile\\flower_100") == "flower");
+    CHECK(FpBrowserFamilyFromDirectory(L"D:\\profile\\chrome_121") == "sun");
+    CHECK(FpBrowserFamilyFromDirectory(L"D:\\profile\\chrome_121\\121.0.6167.0") == "sun");
+    CHECK(FpBrowserPackageDirectoryLeaf(L"D:\\profile\\chrome_121\\121.0.6167.0") ==
+        L"chrome_121");
+    CHECK(FpBrowserKernelLabelFromDirectory(L"D:\\profile\\flower_100") == "firefox128");
+    CHECK(FpBrowserKernelLabelFromDirectory(L"D:\\profile\\chrome_121") == "chrome121");
+    CHECK(FpBrowserKernelLabelFromDirectory(L"D:\\profile\\chrome_121\\121.0.6167.0") == "chrome121");
 
     CHECK(!FpShouldUseDeviceOrientationRanges(147, 20260831));
     CHECK(!FpShouldUseDeviceOrientationRanges(148, 20260701));
