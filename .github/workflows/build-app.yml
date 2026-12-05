@@ -180,8 +180,7 @@ jobs:
           foreach ($s in @("FpBuildUserAgentArg", "FpBuildGeopositionValue",
                            "FpAdsPowerBlockedDomains", "FpIsAdsPowerUrl", "FpResolveStartUrl",
                            "FpHasUnsafeBrowserNetworkArgs", "FpBuildAdsPowerHostResolverRules",
-                           "FpBuildAdsPowerPacBlockRule", "FpBuildSecureDnsOffLocalState",
-                           "FpBuildHiddenBookmarkBarPreferences",
+                           "FpBuildAdsPowerPacBlockRule",
                            "FpExtractUserAgentVersion", "FpResolveProfileBrowserDirectory",
                            "FpBrowserPackageDirectoryLeaf", "FpBrowserFamilyFromDirectory",
                            "FpBrowserKernelLabelFromDirectory",
@@ -238,7 +237,9 @@ jobs:
           }
           $browserPrefsSource = (Get-Content launcher\cpp\fp_browser_preferences.h -Raw) +
                                  (Get-Content launcher\cpp\fp_browser_preferences.cpp -Raw)
-          foreach ($s in @("dns_over_https", "mode", "off", "templates",
+          foreach ($s in @("FpBuildSecureDnsOffLocalState",
+                            "FpBuildHiddenBookmarkBarPreferences",
+                            "dns_over_https", "mode", "off", "templates",
                             "bookmark_bar", "show_on_all_tabs", "visibility_state",
                             "show_only_on_ntp", "WriteJsonAtomically")) {
             if ($browserPrefsSource -notmatch [regex]::Escape($s)) { throw "secure-DNS/bookmark preference implementation missing '$s'" }
