@@ -28,6 +28,37 @@ int main() {
         "/devtools/page/abc");
     CHECK(FpCdpWebSocketPath("ws://example.com:9222/devtools/page/abc", 9222).empty());
     CHECK(FpCdpWebSocketPath("ws://127.0.0.1:9223/devtools/page/abc", 9222).empty());
+    CHECK(FpIsAdsPowerHost("start.adspower.net"));
+    CHECK(FpIsAdsPowerHost("UPDATES.ADSPOWER.NET."));
+    CHECK(FpIsAdsPowerUrl("https://start.adspower.net:443/path"));
+    CHECK(FpIsAdsPowerUrl("https://api.adspower.com/v1"));
+    CHECK(FpIsAdsPowerUrl("https://start%2Eadspower.net/path"));
+    CHECK(!FpIsAdsPowerUrl("https://start.adspower.net.attacker.invalid/path"));
+    CHECK(FpIsAdsPowerUrl("https://start%2Eadspower.net/path"));
+    CHECK(FpResolveStartUrl("") == "https://api.ipapi.is");
+    CHECK(FpResolveStartUrl("https://api.ipapi.is") == "https://api.ipapi.is");
+    CHECK(FpResolveStartUrl("https://start.adspower.net") == "https://api.ipapi.is");
+    CHECK(FpResolveStartUrl("https://start.adspower.net.attacker.invalid") ==
+        "https://start.adspower.net.attacker.invalid");
+    CHECK(FpResolveStartUrl("https://start%2Eadspower.net") == "https://api.ipapi.is");
+    CHECK(FpResolveStartUrl("https://start%2Eadspower.net") == "https://api.ipapi.is");
+    CHECK(FpResolveStartUrl("file:///start.adspower.net") == "https://api.ipapi.is");
+    CHECK(FpContainsAdsPowerEndpoint("--proxy-bypass-list=*.adspower.net"));
+    CHECK(FpHasUnsafeBrowserNetworkArgs("--proxy-bypass-list=localhost"));
+    CHECK(FpHasUnsafeBrowserNetworkArgs("--host-resolver-rules=MAP * 1.2.3.4"));
+    CHECK(FpHasUnsafeBrowserNetworkArgs("--app=https://start.adspower.net"));
+    CHECK(!FpHasUnsafeBrowserNetworkArgs("--window-size=1280,800"));
+    CHECK(FpBuildAdsPowerHostResolverRules().find("MAP *.adspower.net ~NOTFOUND") !=
+        std::string::npos);
+    CHECK(FpBuildAdsPowerHostResolverRules().find("MAP *.adspower.com ~NOTFOUND") !=
+        std::string::npos);
+    const std::string blockAdsPower = FpCdpBuildAdsPowerUrlBlockCommand(22);
+    CHECK(blockAdsPower.find("Network.setBlockedURLs") != std::string::npos);
+    CHECK(blockAdsPower.find("*://start.adspower.net/*") != std::string::npos);
+    CHECK(blockAdsPower.find("*://start.adspower.net:*/*") != std::string::npos);
+    CHECK(blockAdsPower.find("*://*.adspower.net/*") != std::string::npos);
+    CHECK(FpBuildAdsPowerPacBlockRule().find("dnsDomainIs(host, '.adspower.net')") !=
+        std::string::npos);
     CHECK(FpCdpPermissionSettingForMode("allow") == "granted");
     CHECK(FpCdpPermissionSettingForMode("ask").empty());
     CHECK(FpCdpPermissionSettingForMode("block") == "denied");

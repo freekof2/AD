@@ -97,21 +97,23 @@ static std::wstring Esc(const std::wstring& s) {
 // 默认数据目录 = SunLauncher.exe 同目录的 cache；首次运行自动创建目录。
 static std::wstring DefaultDataDir() { return ExeDir() + L"\\cache"; }
 
-// 启动时检查 exe 同目录有没有 config.json：没有就按初始参数创建，
-// 初始参数只有 cache 目录位置（顶层 data_dir）。已有文件保持不动（手改即生效）。
+// 启动时检查 exe 同目录有没有 Config.json：没有就按初始参数创建。
+// 新配置默认使用明确指定的起始页；已有文件保持不动（手改即生效）。
 static void EnsureConfigJson() {
     const std::wstring path = ExeDir() + L"\\Config.json";
     if (::GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) return;
     const std::wstring dataDir = DefaultDataDir();
     ::CreateDirectoryW(dataDir.c_str(), NULL);
     try {
-        std::wstring j = L"{\r\n  \"data_dir\": \"" + Esc(dataDir) + L"\"\r\n}\r\n";
+        std::wstring j = L"{\r\n  \"data_dir\": \"" + Esc(dataDir) +
+            L"\",\r\n  \"start_url\": \"https://api.ipapi.is\"\r\n}\r\n";
         std::wofstream f(path);
         if (!f) { LOG(L"Config.json 创建失败（目录不可写）path=" + path); return; }
         f.imbue(std::locale(f.getloc(), new std::codecvt_utf8<wchar_t>));
         f << j;
         f.flush();
-        if (f) LOG(L"已创建 Config.json 初始参数 data_dir=" + dataDir);
+        if (f) LOG(L"已创建 Config.json 初始参数 data_dir=" + dataDir +
+            L" start_url=https://api.ipapi.is");
         else   LOG(L"Config.json 创建失败（写盘失败）path=" + path);
     } catch (...) { LOG(L"Config.json 创建异常 path=" + path); }
 }

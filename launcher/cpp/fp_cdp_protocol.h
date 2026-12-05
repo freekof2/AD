@@ -113,6 +113,26 @@ inline std::string FpCdpWebSocketPath(const std::string& url, int expectedPort) 
     return path;
 }
 
+inline std::string FpCdpBuildAdsPowerUrlBlockCommand(int id) {
+    if (id <= 0) return "";
+    std::string urls = "[";
+    bool first = true;
+    for (const char* domain : FpAdsPowerBlockedDomains()) {
+        for (const std::string& pattern : {
+                std::string("*://") + domain + "/*",
+                std::string("*://") + domain + ":*/*",
+                std::string("*://*.") + domain + "/*",
+                std::string("*://*.") + domain + ":*/*" }) {
+            if (!first) urls += ",";
+            first = false;
+            urls += FpBrowserConfigJsonQuote(pattern);
+        }
+    }
+    urls += "]";
+    return "{\"id\":" + std::to_string(id) +
+        ",\"method\":\"Network.setBlockedURLs\",\"params\":{\"urls\":" + urls + "}}";
+}
+
 inline std::string FpCdpPermissionSettingForMode(const std::string& mode) {
     if (mode == "allow") return "granted";
     if (mode == "block") return "denied";

@@ -78,9 +78,9 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          # 1. C++ 不得引用云端域名 / token / 云端路由（web-ui 已删除，查 C++ 源文件）
-          #    禁止访问任何 adspower 网站：域名字符串只允许出现在 host-resolver-rules
-          #    这一条封禁规则里（把域名解析成 ~NOTFOUND），别处一律视为回退。
+          # 1. C++ 不得引用云端 API / token / 云端路由（web-ui 已删除，查 C++ 源文件）。
+          # AdsPower host names live only in the shared blocking helper table; the launcher
+          # installs resolver, PAC, and page-level CDP blocks, never a proxy bypass allow-list.
           $banned = @("adspower.com", "adspowerapp.com", "loginkits.com", "xmp.one",
                       "acczing.com", "login-token", "apiKey", "api-key", "get-token",
                       "/api/v1/", "/api/v2/", "/api/tabAssistant", "ENV-",
@@ -92,19 +92,30 @@ jobs:
             }
             Write-Host "clean: $f"
           }
-          # adspower 封锁：域名只准出现在两条封禁规则里（host-resolver-rules 行、PAC 的
-          # dnsDomainIs 判定行），别处一律视为回退
+          # fingerprint.cpp 只通过共享 helper 生成 AdsPower 阻断规则，不得硬编码绕过项。
           $fpNoBlock = ((Get-Content launcher\cpp\fingerprint.cpp -Raw) -split "`n" |
                         Where-Object { $_ -notmatch 'host-resolver-rules|dnsDomainIs' }) -join "`n"
           if ($fpNoBlock -match 'adspower\.net') { throw "adspower domain outside host-resolver-rules" }
           if ($fpNoBlock -match [regex]::Escape('--proxy-bypass-list=https')) { throw "adspower bypass allowlist must stay removed" }
-          Write-Host "adspower domain scope ok (block-list only)"
-          # PAC 第二层：socks5 会把域名交给代理解析（remote DNS），host-resolver-rules 拦不到，
-          # 所以无认证代理时改用 PAC 在本地按主机名黑洞（实测官方启动域走 resolver 规则仍能打开）
+          Write-Host "AdsPower domain blocking scope ok"
+          $fpBlockHelpers = Get-Content launcher\cpp\fp_browser_config.h -Raw
+          foreach ($s in @("FpAdsPowerBlockedDomains", "FpIsAdsPowerHost", "FpIsAdsPowerUrl",
+                           "FpBuildAdsPowerHostResolverRules", "FpBuildAdsPowerPacBlockRule",
+                           "FpResolveStartUrl", "FpHasUnsafeBrowserNetworkArgs", "https://api.ipapi.is")) {
+            if ($fpBlockHelpers -notmatch [regex]::Escape($s)) { throw "AdsPower/start-page guard '$s' missing in fp_browser_config.h" }
+          }
+          # PAC 和 CDP 页面请求层必须共享封锁域名表，且不得出现绕过代理的例外。
           $fpPac = Get-Content launcher\cpp\fingerprint.cpp -Raw
           foreach ($s in @("--proxy-pac-script=", "[diag] pac=", "FindProxyForURL",
-                           "dnsDomainIs(host, '.adspower.net')", "return 'SOCKS5 ", "return 'PROXY ")) {
+                           "FpBuildAdsPowerPacBlockRule", "return 'SOCKS5 ", "return 'PROXY ")) {
             if ($fpPac -notmatch [regex]::Escape($s)) { throw "adspower pac '$s' missing in fingerprint.cpp" }
+          }
+          $fpCdpProtocol = Get-Content launcher\cpp\fp_cdp_protocol.h -Raw
+          foreach ($s in @("Network.setBlockedURLs", "FpCdpBuildAdsPowerUrlBlockCommand")) {
+            if ($fpCdpProtocol -notmatch [regex]::Escape($s)) { throw "AdsPower page-request block '$s' missing" }
+          }
+          if ((Get-Content launcher\cpp\fp_cdp.cpp -Raw) -notmatch "FpCdpBuildAdsPowerUrlBlockCommand(blockCommandId)") {
+            throw "AdsPower page-request block is not installed on CDP page targets"
           }
           Write-Host "adspower pac ok"
           # 2. C++ 指纹模块必备符号（换表/三件套/注入/树杀/侧车）
@@ -166,6 +177,9 @@ jobs:
           }
           $fpConfigHelpers = Get-Content launcher\cpp\fp_browser_config.h -Raw
           foreach ($s in @("FpBuildUserAgentArg", "FpBuildGeopositionValue",
+                           "FpAdsPowerBlockedDomains", "FpIsAdsPowerUrl", "FpResolveStartUrl",
+                           "FpHasUnsafeBrowserNetworkArgs", "FpBuildAdsPowerHostResolverRules",
+                           "FpBuildAdsPowerPacBlockRule",
                            "FpExtractUserAgentVersion", "FpResolveProfileBrowserDirectory",
                            "FpBrowserPackageDirectoryLeaf", "FpBrowserFamilyFromDirectory",
                            "FpBrowserKernelLabelFromDirectory",
@@ -176,6 +190,7 @@ jobs:
           }
           foreach ($s in @('FpJsonGet(extraSunParamsJson, "ua")',
                            'FpJsonGet(dynamicJson, "Geoposition")', '"geoMode"',
+                           "FpHasUnsafeBrowserNetworkArgs(userArgs)", "FpResolveStartUrl(",
                            "FpRefreshDeviceOrientation", "ext.geolocation.position")) {
             if ($cpp -notmatch [regex]::Escape($s)) { throw "offline preset launch symbol '$s' missing in fingerprint.cpp" }
             Write-Host "offline preset launch ok: $s"
@@ -184,7 +199,8 @@ jobs:
           $cdpProtocol = Get-Content launcher\cpp\fp_cdp_protocol.h -Raw
           foreach ($s in @("WINHTTP_ACCESS_TYPE_NO_PROXY", 'L"127.0.0.1"',
                            'L"/json/list"', 'L"/json/version"',
-                           "WINHTTP_DISABLE_REDIRECTS", "WinHttpWebSocketCompleteUpgrade")) {
+                           "WINHTTP_DISABLE_REDIRECTS", "WinHttpWebSocketCompleteUpgrade",
+                           "FpCdpBuildAdsPowerUrlBlockCommand(blockCommandId)")) {
             if ($cdp -notmatch [regex]::Escape($s)) { throw "local CDP transport '$s' missing" }
           }
           if ($cdp -notmatch 'const bool redirectsDisabled = request && ::WinHttpSetOption') {
@@ -194,6 +210,7 @@ jobs:
             throw "CDP WebSocket handshake must fail closed when redirects cannot be disabled"
           }
           foreach ($s in @("Browser.setPermission", "Emulation.setGeolocationOverride",
+                           "Network.setBlockedURLs", "FpCdpBuildAdsPowerUrlBlockCommand",
                            "FpCdpOriginFromUrl", "FpCdpWebSocketPath",
                            "FpCdpPermissionSettingForMode")) {
             if ($cdpProtocol -notmatch [regex]::Escape($s)) { throw "CDP protocol helper '$s' missing" }
@@ -213,6 +230,9 @@ jobs:
           $mainCpp = Get-Content launcher\cpp\main.cpp -Raw
           if ($mainCpp -notmatch 'FpResolveProfileBrowserDirectory\(\s*profileUiBrowserDir') {
             throw "browser launch must resolve the profile sidecar browser directory"
+          }
+          if ($mainCpp -notmatch 'FpStartProfileCdpWorker\(dataDir,\s*profileGeoposition') {
+            throw "AdsPower page network blocking must start for every profile"
           }
           foreach ($s in @("FpSelectMediaDevicesPreset", "FpBuildEmptyMediaDevicesJson")) {
             if ($fpUiHelpers -notmatch [regex]::Escape($s)) { throw "offline media preset helper '$s' missing in fp_ui.cpp" }
@@ -236,7 +256,7 @@ jobs:
                            'f.proxyType == L"sing-box" ? L"socks5"')) {
             if ($fpcProxy -notmatch [regex]::Escape($s)) { throw "sing-box proxy UI contract '$s' missing" }
           }
-          foreach ($s in @("FpResolveGeoposition(", "FpStartGeolocationCdpWorker(",
+          foreach ($s in @("FpResolveGeoposition(", "FpStartProfileCdpWorker(",
                             "geoPermissionMode")) {
             if ($mainSb -notmatch [regex]::Escape($s)) { throw "profile geolocation runtime contract '$s' missing in main.cpp" }
           }
@@ -328,9 +348,10 @@ jobs:
             Write-Host "config-profile ok: $s"
           }
           # 默认数据目录 + config.json 首启自建：exe 同目录 cache、缺失时按初始参数建文件、
-          # 顶层 data_dir/sun_browser_dir 可手改且优先于 sunlauncher.json。
+          # 起始页默认 api.ipapi.is；顶层 data_dir/start_url 可手改且经安全校验。
           foreach ($s in @("EnsureConfigJson", "DefaultDataDir", "已创建 Config.json 初始参数",
                            "Config.json 全局 dataDir", "Config.json 全局 browserDir",
+                           "start_url", "https://api.ipapi.is",
                            "DefaultDataDir() { return ExeDir()", "CreateDirectoryW(c.dataDir.c_str()")) {
             if ($utilCfg -notmatch [regex]::Escape($s)) { throw "default cache/config symbol '$s' missing in util.cpp" }
             Write-Host "defaultcfg ok: $s"
@@ -477,10 +498,9 @@ jobs:
             if ($fpModeTests -notmatch [regex]::Escape($s)) { throw "webrtc unit case '$s' missing" }
           }
           Write-Host "webrtc unit contract ok"
-          # 起始页：Config.json 顶层 start_url（第二个顶层参数，手改即生效）；
-          # 非法/缺键回落 about:blank，diag 必须回显当前实际起始页。
-          foreach ($s in @("FpStartUrl", "start_url", "start.url=",
-                           'cmd += L" " + FpStartUrl();')) {
+          # 起始页缺省固定为用户指定的 api.ipapi.is；AdsPower URL 和非法协议会回落默认地址。
+          foreach ($s in @("FpStartUrl", "FpResolveStartUrl", "start_url", "api.ipapi.is", "start.url=",
+                            'cmd += L" " + FpStartUrl();')) {
             if ($rtcFpCpp -notmatch [regex]::Escape($s)) { throw "start-url contract '$s' missing in fingerprint.cpp" }
           }
           Write-Host "starturl contract ok"
@@ -559,10 +579,13 @@ jobs:
             Write-Host "system-ext test ok: $s"
           }
           foreach ($s in @("FpBuildGeopositionValue(", "FpNormalizeGeoposition(",
+                            "FpResolveStartUrl(", "FpIsAdsPowerUrl(", "FpHasUnsafeBrowserNetworkArgs(",
                             "FpExtractUserAgentVersion(", "FpResolveProfileBrowserDirectory(",
                             "FpBrowserPackageDirectoryLeaf(",
                             "FpBrowserFamilyFromDirectory(", "FpBrowserKernelLabelFromDirectory(",
-                            "FpResolveGeoposition(", "FpCdpOriginFromUrl(",
+                            "FpResolveGeoposition(", "FpBuildAdsPowerHostResolverRules(",
+                            "FpBuildAdsPowerPacBlockRule(", "FpCdpBuildAdsPowerUrlBlockCommand(",
+                            "FpCdpOriginFromUrl(",
                             "FpCdpWebSocketPath(", "FpCdpBuildPermissionCommand(",
                             "FpCdpBuildGeolocationCommand(", "FpCdpPermissionSettingForMode(",
                             "FpBuildUserAgentArg(", "FpShouldUseDeviceOrientationRanges(",

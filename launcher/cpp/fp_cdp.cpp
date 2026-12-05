@@ -193,11 +193,13 @@ struct PageConnection {
     std::string webSocketUrl;
     std::string origin;
     std::unique_ptr<CdpWebSocket> socket;
+    bool adsPowerUrlsBlocked = false;
+    bool geolocationApplied = false;
 };
 
-class GeolocationCdpWorker {
+class ProfileCdpWorker {
 public:
-    GeolocationCdpWorker(std::wstring profileDir, std::string geoposition,
+    ProfileCdpWorker(std::wstring profileDir, std::string geoposition,
         std::string permissionMode, HANDLE process)
         : profileDir_(std::move(profileDir)), geoposition_(std::move(geoposition)),
           permissionSetting_(FpCdpPermissionSettingForMode(permissionMode)), process_(process) {}
@@ -231,23 +233,37 @@ public:
                     page.socket.reset();
                     page.webSocketUrl = webSocketUrl;
                     page.origin.clear();
+                    page.adsPowerUrlsBlocked = false;
+                    page.geolocationApplied = false;
                     auto socket = std::make_unique<CdpWebSocket>();
+                    const int blockCommandId = nextCommandId_++;
+                    const std::string blockCommand =
+                        FpCdpBuildAdsPowerUrlBlockCommand(blockCommandId);
+                    if (socket->Connect(port_, webSocketUrl) &&
+                        socket->SendCommand(blockCommandId, blockCommand)) {
+                        page.socket = std::move(socket);
+                        page.adsPowerUrlsBlocked = true;
+                        if (!loggedAdsPowerBlock_) {
+                            LOG(L"diag CDP 已在页面网络层屏蔽 AdsPower 域名");
+                            loggedAdsPowerBlock_ = true;
+                        }
+                    }
+                }
+                if (page.socket && page.adsPowerUrlsBlocked &&
+                    !page.geolocationApplied && !geoposition_.empty()) {
                     const int commandId = nextCommandId_++;
                     const std::string command = FpCdpBuildGeolocationCommand(commandId, geoposition_);
-                    if (socket->Connect(port_, webSocketUrl) &&
-                        socket->SendCommand(commandId, command)) {
-                        page.socket = std::move(socket);
+                    if (page.socket->SendCommand(commandId, command)) {
+                        page.geolocationApplied = true;
                         if (!loggedOverride_) {
                             LOG(L"diag CDP 固定地理位置覆盖已应用（坐标仅取 profile 本地数据）");
                             loggedOverride_ = true;
                         }
                     }
                 }
-                if (!origin.empty() && page.origin != origin) {
-                    // For ask, leave the browser's native permission UI in charge;
-                    // an explicit DevTools ASK override suppresses that prompt.
-                    if (permissionSetting_.empty() || ApplyOriginPermission(origin))
-                        page.origin = origin;
+                if (!geoposition_.empty() && !permissionSetting_.empty() &&
+                    !origin.empty() && page.origin != origin) {
+                    if (ApplyOriginPermission(origin)) page.origin = origin;
                 }
             }
 
@@ -305,6 +321,7 @@ private:
     HANDLE process_ = NULL;
     int port_ = 0;
     int nextCommandId_ = 1;
+    bool loggedAdsPowerBlock_ = false;
     bool loggedOverride_ = false;
     std::map<std::string, PageConnection> pages_;
     std::unique_ptr<CdpWebSocket> browserSocket_;
@@ -313,11 +330,11 @@ private:
 
 } // namespace
 
-void FpStartGeolocationCdpWorker(const std::wstring& profileDir,
+void FpStartProfileCdpWorker(const std::wstring& profileDir,
     const std::string& geoposition, const std::string& permissionMode,
     HANDLE browserProcess) {
     const std::string normalized = FpNormalizeGeoposition(geoposition);
-    if (profileDir.empty() || normalized.empty() || !browserProcess) return;
+    if (profileDir.empty() || !browserProcess) return;
 
     HANDLE workerProcess = NULL;
     if (!::DuplicateHandle(::GetCurrentProcess(), browserProcess,
@@ -328,7 +345,7 @@ void FpStartGeolocationCdpWorker(const std::wstring& profileDir,
     try {
         std::thread([profileDir, normalized, permissionMode, workerProcess]() {
             try {
-                GeolocationCdpWorker worker(profileDir, normalized, permissionMode, workerProcess);
+                ProfileCdpWorker worker(profileDir, normalized, permissionMode, workerProcess);
                 worker.Run();
             } catch (...) {
                 LOG(L"diag CDP 地理 worker 异常退出");

@@ -522,10 +522,8 @@ static bool StartOneLocked(const std::wstring& name) {
         SbStopInstance(singBoxInstance);
         LOG(m); SetStatus(m); return false;
     }
-    if (!profileGeoposition.empty()) {
-        FpStartGeolocationCdpWorker(dataDir, profileGeoposition,
-            geoPermissionMode, hProc);
-    }
+    FpStartProfileCdpWorker(dataDir, profileGeoposition,
+        geoPermissionMode, hProc);
     // diag-02: 诊断块（exe/三件套/sp/ext/三键/env/hint/manual，一次启动全部现场）
     LOG(W(FpDiagDumpLaunch(exe, effBrowserDir, dataDir, port, uiExtra, args, pid)));
     // diag-03: 轮询式存活检查（每 500ms 采样一次，共 6 次；记录每次退出码 + 存活态）

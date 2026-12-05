@@ -3,6 +3,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <array>
 #include <iomanip>
 #include <locale>
 #include <sstream>
@@ -28,6 +29,130 @@ inline std::string FpBrowserConfigJsonQuote(const std::string& value) {
     }
     out += '"';
     return out;
+}
+
+inline const std::array<const char*, 6>& FpAdsPowerBlockedDomains() {
+    static const std::array<const char*, 6> domains = {
+        "adspower.net", "adspower.com", "adspowerapp.com",
+        "loginkits.com", "xmp.one", "acczing.com"
+    };
+    return domains;
+}
+
+inline bool FpIsAdsPowerHost(std::string host) {
+    for (char& c : host) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    while (!host.empty() && host.back() == '.') host.pop_back();
+    const size_t colon = host.rfind(':');
+    if (colon != std::string::npos && host.find(':') == colon) host.resize(colon);
+    while (!host.empty() && host.back() == '.') host.pop_back();
+    for (const char* domain : FpAdsPowerBlockedDomains()) {
+        const size_t length = std::char_traits<char>::length(domain);
+        if (host == domain || (host.size() > length &&
+                host.compare(host.size() - length, length, domain) == 0 &&
+                host[host.size() - length - 1] == '.')) return true;
+    }
+    return false;
+}
+
+inline bool FpIsAdsPowerUrl(const std::string& url) {
+    const size_t scheme = url.find("://");
+    if (scheme == std::string::npos) return false;
+    const size_t start = scheme + 3;
+    const size_t end = url.find_first_of("/?#", start);
+    std::string authority = url.substr(start,
+        end == std::string::npos ? std::string::npos : end - start);
+    const size_t at = authority.rfind('@');
+    if (at != std::string::npos) authority = authority.substr(at + 1);
+    if (authority.empty() || authority.front() == '[') return false;
+    // Chromium canonicalizes escaped host bytes before DNS. Reject escaped
+    // authorities conservatively so an encoded blocked hostname cannot evade
+    // the offline allow/deny checks.
+    if (authority.find('%') != std::string::npos || authority.find('\\') != std::string::npos)
+        return true;
+    const size_t colon = authority.rfind(':');
+    if (colon != std::string::npos) authority.resize(colon);
+    return FpIsAdsPowerHost(authority);
+}
+
+inline std::string FpResolveStartUrl(const std::string& configuredUrl) {
+    static const std::string safeDefault = "https://api.ipapi.is";
+    size_t first = configuredUrl.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) return safeDefault;
+    size_t last = configuredUrl.find_last_not_of(" \t\r\n");
+    const std::string url = configuredUrl.substr(first, last - first + 1);
+    for (unsigned char c : url) if (c <= 0x20 || c == 0x7f) return safeDefault;
+
+    const size_t separator = url.find("://");
+    if (separator == std::string::npos) return safeDefault;
+    std::string scheme = url.substr(0, separator);
+    for (char& c : scheme) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    const size_t authorityStart = separator + 3;
+    const size_t authorityEnd = url.find_first_of("/?#", authorityStart);
+    if ((scheme != "http" && scheme != "https") || authorityStart >= url.size() ||
+        authorityStart == authorityEnd) return safeDefault;
+    const std::string authority = url.substr(authorityStart,
+        authorityEnd == std::string::npos ? std::string::npos : authorityEnd - authorityStart);
+    if (authority.find_first_of("%\\") != std::string::npos || FpIsAdsPowerUrl(url))
+        return safeDefault;
+    return url;
+}
+
+inline bool FpContainsAdsPowerEndpoint(const std::string& text) {
+    std::string lower = text;
+    for (char& c : lower) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    for (const char* domain : FpAdsPowerBlockedDomains())
+        if (lower.find(domain) != std::string::npos) return true;
+    return false;
+}
+
+inline bool FpHasUnsafeBrowserNetworkArgs(const std::string& args) {
+    if (FpContainsAdsPowerEndpoint(args)) return true;
+    std::string lower = args;
+    for (char& c : lower) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    static const char* const switches[] = {
+        "--host-resolver-rules", "--proxy-bypass-list", "--proxy-pac-script",
+        "--proxy-server", "--proxy-auto-detect", "--no-proxy-server"
+    };
+    for (const char* name : switches)
+        if (lower.find(name) != std::string::npos) return true;
+    return false;
+}
+
+inline std::string FpBuildAdsPowerHostResolverRules() {
+    std::string rules;
+    for (const char* domain : FpAdsPowerBlockedDomains()) {
+        if (!rules.empty()) rules += ", ";
+        rules += "MAP ";
+        rules += domain;
+        rules += " ~NOTFOUND, MAP *.";
+        rules += domain;
+        rules += " ~NOTFOUND";
+    }
+    return rules;
+}
+
+inline std::string FpBuildAdsPowerPacBlockRule() {
+    std::string rule = " host = host.toLowerCase().replace(/\\.+$/, ''); if (";
+    bool first = true;
+    for (const char* domain : FpAdsPowerBlockedDomains()) {
+        if (!first) rule += " || ";
+        first = false;
+        rule += "host === '";
+        rule += domain;
+        rule += "' || dnsDomainIs(host, '.";
+        rule += domain;
+        rule += "')";
+    }
+    rule += ") return 'PROXY 127.0.0.1:1';";
+    return rule;
 }
 
 inline std::string FpNormalizeTimezone(const std::string& value) {

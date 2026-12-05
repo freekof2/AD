@@ -490,31 +490,13 @@ static std::wstring FpWebGlProfilePath(const std::wstring& profileDir,
     return profileDir + L"\\" + W(FpMd5Hex(fbcc + "_webgl") + "_" + FpBrowserPlatformTag(platform));
 }
 
-// 起始页：读 exe 同目录 Config.json 顶层 start_url（第二个顶层参数，手改即生效、全局）。
-// 缺失/非 http(s)/含空白（空格会打断命令行 tokenization）一律回落 about:blank，
-// 因此旧 Config.json 不加该键也能照常启动。
+// 起始页：读 exe 同目录 Config.json 顶层 start_url；缺省为用户指定的
+// https://api.ipapi.is。AdsPower 域名和非 HTTP(S) 地址一律回落到安全默认值。
 static std::wstring FpStartUrl() {
     std::string txt;
-    if (!FpReadTextFile(AppDir() + L"\\Config.json", txt) || txt.empty()) return L"about:blank";
-    const std::string raw = FpJsonGet(txt, "start_url");
-    if (raw.size() < 2 || raw.front() != '"' || raw.back() != '"') return L"about:blank";
-    const std::string src = raw.substr(1, raw.size() - 2);
-    std::string u;
-    for (size_t i = 0; i < src.size(); i++) { // 反转义 \" \\（路径/查询串常见）
-        if (src[i] == '\\' && i + 1 < src.size()) { u += src[i + 1]; i++; }
-        else u += src[i];
-    }
-    size_t a = u.find_first_not_of(" \t\r\n");
-    if (a == std::string::npos) return L"about:blank";
-    u = u.substr(a, u.find_last_not_of(" \t\r\n") - a + 1);
-    for (char c : u)
-        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') return L"about:blank"; // 内部空白会断行
-    std::string head = u.substr(0, 8);
-    for (auto& c : head) c = static_cast<char>(towlower(static_cast<unsigned char>(c)));
-    const bool ok = (head == "https://") ||
-        (head.size() >= 7 && head.substr(0, 7) == "http://");
-    if (!ok) return L"about:blank";
-    return W(u);
+    if (!FpReadTextFile(AppDir() + L"\\Config.json", txt) || txt.empty())
+        return W(FpResolveStartUrl(""));
+    return W(FpResolveStartUrl(N(FpJsonUnquote(FpJsonGet(txt, "start_url")))));
 }
 
 static bool FpRandomBetweenOneDecimal(double minValue, double maxValue, double& valueOut) {
@@ -718,19 +700,15 @@ std::wstring FpBuildCmdline(const std::wstring& profileDir, int port,
             }
         }
     }
-    // 封锁 adspower 的第二层：host-resolver-rules 只拦“本地解析”，socks5 是把域名交给
-    // 代理去解析（remote DNS），本地规则根本不会被查到 —— 实测官方启动域仍打得开。
-    // 换成 PAC 就绕过 DNS：脚本在浏览器本地按主机名判定，直接黑洞，
-    // 直连与代理两种路径都失败。
-    // PAC 与 --proxy-server 互斥，且 PAC 语法不支持账号密码，所以只有“无认证代理”走 PAC；
-    // 带认证时仍用 --proxy-server + resolver 规则，diag 里 pac=off 会标出来。
+    // Resolver 规则封锁本机解析；无认证代理额外走 PAC，避免 SOCKS5 远程 DNS 绕过本机解析。
+    // 所有页面再由 loopback CDP Network.setBlockedURLs 二次拦截；代理认证参数仍不外传。
     std::wstring pacArg;
     if (!proxyArg.empty() && pxUser.empty() && pxPass.empty()) {
         std::string pac =
             "function FindProxyForURL(url, host) {"
-            " host = host.toLowerCase();"
-            " if (host === 'adspower.net' || dnsDomainIs(host, '.adspower.net'))"
-            "   return 'PROXY 127.0.0.1:1';"
+            " host = host.toLowerCase();";
+        pac += FpBuildAdsPowerPacBlockRule();
+        pac +=
             // 走 PAC 后 Chromium 不再套用“loopback 默认直连”规则，必须自己放行，
             // 否则 DevTools / 127.0.0.1 本地代理会被一起挡掉。
             " if (host === 'localhost' || host === '127.0.0.1' ||"
@@ -994,11 +972,11 @@ std::wstring FpBuildCmdline(const std::wstring& profileDir, int port,
         cmd += L" --proxy-pac-script=\"" + pacArg + L"\"";  // PAC 与 --proxy-server 互斥
     else if (!proxyArg.empty())
         cmd += L" " + W(proxyArg); // 代理开关（官方 setProxy 非 CANVAS 分支；密码不记 diag）
-    // 彻底禁止访问 adspower 网站：官方 setProxy 会追加 --proxy-bypass-list=<三个云端域名>
-    // 那等于把它们排除出代理、放行直连；这里既不放行直连，也用 host-resolver-rules 让域名
-    // 解析直接失败（直连与“本地解析后再连代理”的场景都会失败）。域名只出现在这条封禁规则里，
-    // 由 CI 契约按作用域校验（规则行以外出现即判定回退）。
-    cmd += L" --host-resolver-rules=\"MAP adspower.net ~NOTFOUND, MAP *.adspower.net ~NOTFOUND\"";
+    // 不生成官方的 proxy-bypass-list（它会让云端域名绕过代理）；所有 AdsPower
+    // 产品域统一映射到 ~NOTFOUND。PAC/CDP 另作第二、第三层拦截。
+    const std::wstring resolverArg = L"--host-resolver-rules=" +
+        W(FpBuildAdsPowerHostResolverRules());
+    cmd += L" " + FpQuoteWindowsCommandLineArg(resolverArg);
     // 语言：官方 LanguageTask.setUILanguage win32 分支必推 --lang=<单tag>。
     // 缺了它浏览器 UI 跟随系统（中文系统即显示中文），与指纹语言列表脱节。
     // 推导见 FpResolveLangArg：switch==1 用 getUILanguage(language)，==0 用 pageLanguage单tag。
@@ -1061,9 +1039,13 @@ std::wstring FpBuildCmdline(const std::wstring& profileDir, int port,
     // official mergeBrowserArgs(n.args, r.userArgs, true)：自定义启动参数追加在 URL 之前
     {
         const std::string userArgs = N(FpJsonUnquote(FpJsonGet(extraSunParamsJson, "launchArgs")));
-        if (!userArgs.empty()) cmd += L" " + W(userArgs);
+        if (!userArgs.empty() && FpHasUnsafeBrowserNetworkArgs(userArgs)) {
+            LOG(L"diag 忽略自定义启动参数：包含 AdsPower 域名或可覆盖网络封锁的代理/DNS 开关");
+        } else if (!userArgs.empty()) {
+            cmd += L" " + W(userArgs);
+        }
     }
-    // 起始页：Config.json 顶层 start_url；未配/非法回落 about:blank
+    // 起始页：Config.json start_url；AdsPower 域名、缺省及非法值回落用户指定的 api.ipapi.is。
     cmd += L" " + FpStartUrl();
     (void)port; // 端口跟随官方：命令行只传 --remote-debugging-port=0，实际值由浏览器随机写 DevToolsActivePort
     return cmd;
