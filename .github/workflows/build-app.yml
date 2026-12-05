@@ -114,7 +114,8 @@ jobs:
           foreach ($s in @("Network.setBlockedURLs", "FpCdpBuildAdsPowerUrlBlockCommand")) {
             if ($fpCdpProtocol -notmatch [regex]::Escape($s)) { throw "AdsPower page-request block '$s' missing" }
           }
-          if ((Get-Content launcher\cpp\fp_cdp.cpp -Raw) -notmatch "FpCdpBuildAdsPowerUrlBlockCommand(blockCommandId)") {
+          $fpCdpSource = Get-Content launcher\cpp\fp_cdp.cpp -Raw
+          if ($fpCdpSource -notmatch [regex]::Escape("FpCdpBuildAdsPowerUrlBlockCommand(blockCommandId)")) {
             throw "AdsPower page-request block is not installed on CDP page targets"
           }
           Write-Host "adspower pac ok"
