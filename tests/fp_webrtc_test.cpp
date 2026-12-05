@@ -54,8 +54,8 @@ int main() {
         std::string::npos);
     const std::string blockAdsPower = FpCdpBuildAdsPowerUrlBlockCommand(22);
     CHECK(blockAdsPower.find("Network.setBlockedURLs") != std::string::npos);
-    CHECK(blockAdsPower.find("*://start.adspower.net/*") != std::string::npos);
-    CHECK(blockAdsPower.find("*://start.adspower.net:*/*") != std::string::npos);
+    CHECK(blockAdsPower.find("*://adspower.net/*") != std::string::npos);
+    CHECK(blockAdsPower.find("*://adspower.net:*/*") != std::string::npos);
     CHECK(blockAdsPower.find("*://*.adspower.net/*") != std::string::npos);
     CHECK(FpBuildAdsPowerPacBlockRule().find("dnsDomainIs(host, '.adspower.net')") !=
         std::string::npos);
