@@ -967,7 +967,10 @@ std::wstring FpBuildCmdline(const std::wstring& profileDir, int port,
     std::wstring cmd = L"--user-data-dir=\"" + profileDir +
         L"\" --profile-directory=Default --remote-debugging-port=0"
         L" --no-first-run --no-default-browser-check --no-sandbox --disable-setuid-sandbox"
-        L" --protected-disable-safe-open";
+        L" --protected-disable-safe-open"
+        // Ensure Chromium honors bookmark_bar.visibility_state=2 on New Tab pages;
+        // the legacy show_on_all_tabs=false setting only hides it on regular pages.
+        L" --enable-features=NtpSimplificationBookmarkBar";
     if (!pacArg.empty())
         cmd += L" --proxy-pac-script=\"" + pacArg + L"\"";  // PAC 与 --proxy-server 互斥
     else if (!proxyArg.empty())

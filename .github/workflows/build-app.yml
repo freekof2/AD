@@ -192,7 +192,8 @@ jobs:
           foreach ($s in @('FpJsonGet(extraSunParamsJson, "ua")',
                            'FpJsonGet(dynamicJson, "Geoposition")', '"geoMode"',
                            "FpHasUnsafeBrowserNetworkArgs(userArgs)", "FpResolveStartUrl(",
-                           "FpRefreshDeviceOrientation", "ext.geolocation.position")) {
+                           "FpRefreshDeviceOrientation", "ext.geolocation.position",
+                           "--enable-features=NtpSimplificationBookmarkBar")) {
             if ($cpp -notmatch [regex]::Escape($s)) { throw "offline preset launch symbol '$s' missing in fingerprint.cpp" }
             Write-Host "offline preset launch ok: $s"
           }
