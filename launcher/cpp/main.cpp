@@ -5,6 +5,7 @@
 #include "SunLauncher.h"
 #include "fingerprint.h"
 #include "fp_browser_config.h"
+#include "fp_browser_preferences.h"
 #include "fp_cdp.h"
 #include "fp_ui.h"
 #include <tlhelp32.h> // diag-04 失败现场取证：CreateToolhelp32Snapshot 枚举残留进程
@@ -426,6 +427,13 @@ static bool StartOneLocked(const std::wstring& name) {
     }
     ::DeleteFileW((dataDir + L"\\LOCK").c_str());
     ::DeleteFileW((dataDir + L"\\DevToolsActivePort").c_str());
+    std::string browserPreferencesError;
+    if (!FpApplyOfflineBrowserPreferences(dataDir, browserPreferencesError)) {
+        const std::wstring message = L"浏览器隐私默认设置写入失败：" + W(browserPreferencesError);
+        LOG(message + L" profile=" + name);
+        SetStatus(message);
+        return false;
+    }
     // Network 坏目录自愈：该 profile 若连续出现 Network service crashed 刷屏，
     // 多为 Default/Network 缓存损坏。本次只记提示，不自动删（删了重建，需用户确认）：
     // 若本次启动后 [browser] 仍刷屏，手动删 <profile>\Default\Network 后重试

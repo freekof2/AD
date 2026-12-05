@@ -1,5 +1,6 @@
 #include "fp_webrtc.h"
 #include "fp_browser_config.h"
+#include "fp_browser_preferences.h"
 #include "fp_cookies.h"
 #include "fp_cdp_protocol.h"
 #include "fp_json.h"
@@ -41,6 +42,32 @@ int main() {
         "https://start.adspower.net.attacker.invalid");
     CHECK(FpResolveStartUrl("https://start%2Eadspower.net") == "https://api.ipapi.is");
     CHECK(FpResolveStartUrl("file:///start.adspower.net") == "https://api.ipapi.is");
+    std::string secureDnsLocalState;
+    CHECK(FpBuildSecureDnsOffLocalState(
+        "{\"profile\":{\"last_used\":\"Default\"},"
+        "\"dns_over_https\":{\"mode\":\"secure\",\"templates\":\"https://resolver.invalid/dns-query\"}}",
+        secureDnsLocalState));
+    CHECK(FpJsonGet(secureDnsLocalState, "profile") == "{\"last_used\":\"Default\"}");
+    const std::string dnsPrefs = FpJsonGet(secureDnsLocalState, "dns_over_https");
+    CHECK(FpJsonGet(dnsPrefs, "mode") == "\"off\"");
+    CHECK(FpJsonGet(dnsPrefs, "templates") == "\"\"");
+    std::string newSecureDnsLocalState;
+    CHECK(FpBuildSecureDnsOffLocalState("{}", newSecureDnsLocalState));
+    CHECK(FpJsonGet(FpJsonGet(newSecureDnsLocalState, "dns_over_https"), "mode") == "\"off\"");
+
+    std::string hiddenBookmarkPreferences;
+    CHECK(FpBuildHiddenBookmarkBarPreferences(
+        "{\"profile\":{\"exit_type\":\"Normal\"},"
+        "\"bookmark_bar\":{\"show_on_all_tabs\":true,\"visibility_state\":0,"
+        "\"show_only_on_ntp\":true}}", hiddenBookmarkPreferences));
+    CHECK(FpJsonGet(hiddenBookmarkPreferences, "profile") == "{\"exit_type\":\"Normal\"}");
+    const std::string bookmarkPrefs = FpJsonGet(hiddenBookmarkPreferences, "bookmark_bar");
+    CHECK(FpJsonGet(bookmarkPrefs, "show_on_all_tabs") == "false");
+    CHECK(FpJsonGet(bookmarkPrefs, "visibility_state") == "2");
+    CHECK(FpJsonGet(bookmarkPrefs, "show_only_on_ntp") == "false");
+    std::string newBookmarkPreferences;
+    CHECK(FpBuildHiddenBookmarkBarPreferences("{}", newBookmarkPreferences));
+    CHECK(FpJsonGet(FpJsonGet(newBookmarkPreferences, "bookmark_bar"), "visibility_state") == "2");
     CHECK(FpContainsAdsPowerEndpoint("--proxy-bypass-list=*.adspower.net"));
     CHECK(FpHasUnsafeBrowserNetworkArgs("--proxy-bypass-list=localhost"));
     CHECK(FpHasUnsafeBrowserNetworkArgs("--host-resolver-rules=MAP * 1.2.3.4"));
@@ -58,6 +85,7 @@ int main() {
     CHECK(blockAdsPower.find("*://*.adspower.net:*/*") != std::string::npos);
     CHECK(FpBuildAdsPowerPacBlockRule().find("dnsDomainIs(host, '.adspower.net')") !=
         std::string::npos);
+
     CHECK(FpCdpPermissionSettingForMode("allow") == "granted");
     CHECK(FpCdpPermissionSettingForMode("ask").empty());
     CHECK(FpCdpPermissionSettingForMode("block") == "denied");

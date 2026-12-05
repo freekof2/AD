@@ -85,7 +85,7 @@ jobs:
                       "acczing.com", "login-token", "apiKey", "api-key", "get-token",
                       "/api/v1/", "/api/v2/", "/api/tabAssistant", "ENV-",
                       "activeProfile", "page-profiles", "page-groups", "xrkClientAPI")
-          foreach ($f in @("launcher/cpp/main.cpp", "launcher/cpp/fp_ui.cpp", "launcher/cpp/fingerprint.cpp", "launcher/cpp/fp_cdp.cpp", "launcher/cpp/util.cpp")) {
+          foreach ($f in @("launcher/cpp/main.cpp", "launcher/cpp/fp_ui.cpp", "launcher/cpp/fingerprint.cpp", "launcher/cpp/fp_cdp.cpp", "launcher/cpp/fp_browser_preferences.cpp", "launcher/cpp/util.cpp")) {
             $t = Get-Content $f -Raw
             foreach ($b in $banned) {
               if ($t -match [regex]::Escape($b)) { throw "banned string '$b' in $f" }
@@ -180,7 +180,8 @@ jobs:
           foreach ($s in @("FpBuildUserAgentArg", "FpBuildGeopositionValue",
                            "FpAdsPowerBlockedDomains", "FpIsAdsPowerUrl", "FpResolveStartUrl",
                            "FpHasUnsafeBrowserNetworkArgs", "FpBuildAdsPowerHostResolverRules",
-                           "FpBuildAdsPowerPacBlockRule",
+                           "FpBuildAdsPowerPacBlockRule", "FpBuildSecureDnsOffLocalState",
+                           "FpBuildHiddenBookmarkBarPreferences",
                            "FpExtractUserAgentVersion", "FpResolveProfileBrowserDirectory",
                            "FpBrowserPackageDirectoryLeaf", "FpBrowserFamilyFromDirectory",
                            "FpBrowserKernelLabelFromDirectory",
@@ -234,6 +235,20 @@ jobs:
           }
           if ($mainCpp -notmatch 'FpStartProfileCdpWorker\(dataDir,\s*profileGeoposition') {
             throw "AdsPower page network blocking must start for every profile"
+          }
+          $browserPrefsSource = (Get-Content launcher\cpp\fp_browser_preferences.h -Raw) +
+                                 (Get-Content launcher\cpp\fp_browser_preferences.cpp -Raw)
+          foreach ($s in @("dns_over_https", "mode", "off", "templates",
+                            "bookmark_bar", "show_on_all_tabs", "visibility_state",
+                            "show_only_on_ntp", "WriteJsonAtomically")) {
+            if ($browserPrefsSource -notmatch [regex]::Escape($s)) { throw "secure-DNS/bookmark preference implementation missing '$s'" }
+          }
+          if ($mainCpp -notmatch 'FpApplyOfflineBrowserPreferences\(dataDir, browserPreferencesError\)') {
+            throw "browser privacy preferences must be applied before process launch"
+          }
+          if ($mainCpp.IndexOf("FpApplyOfflineBrowserPreferences(dataDir, browserPreferencesError)") -ge
+              $mainCpp.IndexOf("LaunchSunBrowser(exe, effBrowserDir, args")) {
+            throw "browser privacy preferences must be written before CreateProcess"
           }
           foreach ($s in @("FpSelectMediaDevicesPreset", "FpBuildEmptyMediaDevicesJson")) {
             if ($fpUiHelpers -notmatch [regex]::Escape($s)) { throw "offline media preset helper '$s' missing in fp_ui.cpp" }
@@ -628,14 +643,14 @@ jobs:
           $vcx = Get-Content launcher\cpp\SunLauncher.vcxproj -Raw
           foreach ($s in @("fp_ui.cpp", "fp_ui.h", "fp_webrtc.h", "fp_browser_config.h",
                            "fp_json.cpp", "fp_json.h", "fp_cdp.cpp", "fp_cdp.h",
-                           "fp_cdp_protocol.h",
+                           "fp_cdp_protocol.h", "fp_browser_preferences.cpp", "fp_browser_preferences.h",
                            "singbox.cpp", "singbox.h", "singbox_config.cpp", "singbox_config.h",
                            "winhttp.lib")) {
             if ($vcx -notmatch [regex]::Escape($s)) { throw "missing '$s' in vcxproj" }
             Write-Host "vcxproj ok: $s"
           }
           $testProject = Get-Content tests\fp_webrtc_test.vcxproj -Raw
-          foreach ($s in @("fp_json.cpp", "fp_json.h", "fp_cdp_protocol.h",
+          foreach ($s in @("fp_json.cpp", "fp_json.h", "fp_cdp_protocol.h", "fp_browser_preferences.h",
                            "singbox_config.cpp", "singbox_config.h")) {
             if ($testProject -notmatch [regex]::Escape($s)) { throw "sing-box test project missing '$s'" }
           }
